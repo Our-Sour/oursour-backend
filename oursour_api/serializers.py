@@ -67,7 +67,7 @@ class RecetaSerializer(serializers.ModelSerializer):
             "imagen_portada_url",
             "video_url",
             "color_fondo",
-            "ingredientes_detalle",
+            "ingredientes_texto",
             "pasos",
             "ingredientes",
             "ingredientes_info",
