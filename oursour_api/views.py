@@ -1,11 +1,30 @@
-from rest_framework import status
-from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework import status, viewsets
+from rest_framework.permissions import AllowAny, BasePermission, IsAuthenticated, SAFE_METHODS
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from rest_framework_simplejwt.tokens import RefreshToken
 
-from .models import Usuario
-from .serializers import RegistroSerializer, UsuarioSerializer
+from .models import Ingrediente, Producto, Receta, Usuario
+from .serializers import (
+    IngredienteSerializer,
+    ProductoSerializer,
+    RecetaSerializer,
+    RegistroSerializer,
+    UsuarioSerializer,
+)
+
+
+class EsAdministradorOLectura(BasePermission):
+    """Permite GET a cualquiera, pero exige JWT con rol='admin' para modificar."""
+
+    def has_permission(self, request, view):
+        if request.method in SAFE_METHODS:
+            return True
+        return bool(
+            request.user
+            and request.user.is_authenticated
+            and getattr(request.user, "rol", "") == "admin"
+        )
 
 
 class RegistroView(APIView):
@@ -41,7 +60,6 @@ class LoginView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        # Busca por email (y permite username como respaldo para el superusuario)
         usuario = (
             Usuario.objects.filter(email=correo).first()
             or Usuario.objects.filter(username=correo).first()
@@ -68,4 +86,31 @@ class PerfilActualView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        return Response(UsuarioSerializer(request.user).data, status=status.HTTP_200_OK)    
+        return Response(UsuarioSerializer(request.user).data, status=status.HTTP_200_OK)
+
+
+class IngredienteViewSet(viewsets.ModelViewSet):
+    queryset = Ingrediente.objects.all().order_by("nombre")
+    serializer_class = IngredienteSerializer
+    permission_classes = [EsAdministradorOLectura]
+
+
+class ProductoViewSet(viewsets.ModelViewSet):
+    queryset = Producto.objects.filter(activo=True).order_by("id")
+    serializer_class = ProductoSerializer
+    permission_classes = [EsAdministradorOLectura]
+
+
+class RecetaViewSet(viewsets.ModelViewSet):
+    serializer_class = RecetaSerializer
+    permission_classes = [EsAdministradorOLectura]
+
+    def get_queryset(self):
+        queryset = Receta.objects.all().order_by("-creada_en")
+        # Permite filtrar desde Android: GET /api/recetas/?ingredientes=1,3
+        ingredientes_param = self.request.query_params.get("ingredientes")
+        if ingredientes_param:
+            ids = [int(i) for i in ingredientes_param.split(",") if i.strip().isdigit()]
+            if ids:
+                queryset = queryset.filter(ingredientes__id__in=ids).distinct()
+        return queryset
